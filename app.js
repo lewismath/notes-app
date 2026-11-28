@@ -358,15 +358,17 @@
   // Insert/replace text in the textarea while keeping undo history where the browser supports it.
   function replaceRange(start, end, text, selStart, selEnd) {
     const ta = el.body;
+    const before = ta.value;
+    const expected = before.slice(0, start) + text + before.slice(end);
     ta.focus();
     ta.setSelectionRange(start, end);
-    let ok = false;
-    try { ok = document.execCommand('insertText', false, text); } catch { ok = false; }
-    if (!ok || ta.value.slice(start, start + text.length) !== text) {
-      ta.setRangeText(text, start, end, 'end');
-      updateContent(ta.value);
-    }
-    if (selStart !== undefined) ta.setSelectionRange(selStart, selEnd ?? selStart);
+    // execCommand keeps the browser's undo history working; check it really did what we asked,
+    // because Safari treats some edits (like deleting a range) differently.
+    try { document.execCommand(text ? 'insertText' : 'delete', false, text); } catch { /* fall through */ }
+    if (ta.value !== expected) ta.value = expected;
+    updateContent(ta.value);
+    const a = selStart ?? start + text.length;
+    ta.setSelectionRange(a, selEnd ?? a);
   }
 
   function lineBounds(pos) {
@@ -404,22 +406,31 @@
   }
 
   // Pressing Enter on a list or checkbox line continues it; Enter on an empty item ends the list.
-  el.body.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+  function handleEnter() {
     const ta = el.body;
-    if (ta.selectionStart !== ta.selectionEnd) return;
-    const [ls] = lineBounds(ta.selectionStart);
-    const before = ta.value.slice(ls, ta.selectionStart);
+    if (ta.selectionStart !== ta.selectionEnd) return false;
+    const pos = ta.selectionStart;
+    const [ls, le] = lineBounds(pos);
+    const before = ta.value.slice(ls, pos);
     const m = before.match(/^(\s*)([-*+]|(\d+)([.)]))(\s+)(\[[ xX]\]\s+)?/);
-    if (!m) return;
-    e.preventDefault();
-    if (before.trim() === m[0].trim() && ta.value.slice(ta.selectionStart, lineBounds(ta.selectionStart)[1]).trim() === '') {
-      replaceRange(ls, ta.selectionStart, '', ls); // empty item: end the list
-      return;
+    if (!m) return false;
+    if (before.trim() === m[0].trim() && ta.value.slice(pos, le).trim() === '') {
+      replaceRange(ls, le, '', ls); // empty item: remove the marker and end the list
+      return true;
     }
     const marker = m[3] ? `${Number(m[3]) + 1}${m[4]}` : m[2];
     const insert = `\n${m[1]}${marker}${m[5]}${m[6] ? '[ ] ' : ''}`;
-    replaceRange(ta.selectionStart, ta.selectionStart, insert, ta.selectionStart + insert.length);
+    replaceRange(pos, pos, insert, pos + insert.length);
+    return true;
+  }
+  el.body.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    if (handleEnter()) e.preventDefault();
+  });
+  // iPhone keyboards don't always send a usable Enter key event (e.g. while predictive text is active),
+  // so also catch the new-line input itself.
+  el.body.addEventListener('beforeinput', (e) => {
+    if ((e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') && handleEnter()) e.preventDefault();
   });
 
   el.body.addEventListener('input', () => updateContent(el.body.value));

@@ -1,5 +1,5 @@
 // Caches the app itself so it opens offline. Notes live in localStorage; GitHub API calls are never cached.
-const CACHE = 'notes-app-v1';
+const CACHE = 'notes-app-v2';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.json',
   'vendor/marked.umd.js', 'vendor/purify.min.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
