@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Notes</title>
+  <meta name="theme-color" content="#f7f6f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Notes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="side-top">
+        <h1>Notes</h1>
+        <div class="side-actions">
+          <button id="syncBtn" class="icon-btn" title="Sync now" aria-label="Sync now">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 4V1L8 5l4 4V6a6 6 0 0 1 6 6 6 6 0 0 1-.7 2.8l1.46 1.46A8 8 0 0 0 20 12a8 8 0 0 0-8-8zm0 14a6 6 0 0 1-6-6c0-1 .25-1.97.7-2.8L5.24 7.74A8 8 0 0 0 4 12a8 8 0 0 0 8 8v3l4-4-4-4v3z"/></svg>
+          </button>
+          <button id="settingsBtn" class="icon-btn" title="Settings" aria-label="Settings">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M19.14 12.94a7.1 7.1 0 0 0 .05-.94 7.1 7.1 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7 7 0 0 0-1.63-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.84a.5.5 0 0 0-.49.42l-.36 2.54a7.3 7.3 0 0 0-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.48a.5.5 0 0 0 .12.64l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.05.7 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54a7 7 0 0 0 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>
+          </button>
+          <button id="newBtn" class="icon-btn primary" title="New note" aria-label="New note">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          </button>
+        </div>
+      </div>
+      <input id="search" type="search" placeholder="Search notes" autocomplete="off" autocorrect="off" spellcheck="false">
+      <div id="activeTag" hidden></div>
+      <div id="tagList"></div>
+      <ul id="noteList"></ul>
+      <div id="syncStatus" class="sync-status">Not synced</div>
+    </aside>
+
+    <main id="main">
+      <div id="empty" class="empty">
+        <p>Select a note, or create a new one.</p>
+      </div>
+      <div id="editor" hidden>
+        <div class="note-bar">
+          <button id="backBtn" class="icon-btn back" aria-label="Back to notes">
+            <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+          </button>
+          <input id="title" type="text" placeholder="Title" autocomplete="off">
+          <div class="mode-toggle" role="group" aria-label="Mode">
+            <button id="editMode" type="button">Edit</button>
+            <button id="viewMode" type="button">View</button>
+          </div>
+          <button id="deleteBtn" class="icon-btn" title="Delete note" aria-label="Delete note">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+          </button>
+        </div>
+        <div id="toolbar" class="toolbar">
+          <button type="button" data-insert="task" title="Checkbox">☐ Task</button>
+          <button type="button" data-insert="heading" title="Heading">H</button>
+          <button type="button" data-insert="bold" title="Bold"><b>B</b></button>
+          <button type="button" data-insert="italic" title="Italic"><i>I</i></button>
+          <button type="button" data-insert="list" title="List">• List</button>
+          <button type="button" data-insert="tag" title="Hashtag">#</button>
+        </div>
+        <textarea id="body" placeholder="Write in Markdown…  Use #tags to link notes, and - [ ] for checkboxes." spellcheck="true"></textarea>
+        <article id="preview" class="markdown"></article>
+        <section id="linked" class="linked" hidden></section>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="settings">
+    <form method="dialog" id="settingsForm">
+      <h2>GitHub sync</h2>
+      <p class="hint">Notes are stored as Markdown files in a GitHub repository. Use a <b>private</b> repository and a fine-grained token that can only read and write that repository's contents.</p>
+      <label>Owner (your GitHub username)<input name="owner" required autocomplete="off" autocapitalize="off"></label>
+      <label>Repository<input name="repo" required placeholder="notes" autocomplete="off" autocapitalize="off"></label>
+      <label>Branch<input name="branch" placeholder="main" autocomplete="off" autocapitalize="off"></label>
+      <label>Folder (optional)<input name="folder" placeholder="leave blank for repo root" autocomplete="off" autocapitalize="off"></label>
+      <label>Access token<input name="token" type="password" required autocomplete="off"></label>
+      <p class="hint">The token stays on this device only.</p>
+      <div class="dialog-actions">
+        <button value="cancel" type="button" id="settingsCancel">Cancel</button>
+        <button value="save" class="primary">Save &amp; sync</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="vendor/marked.umd.js"></script>
+  <script src="vendor/purify.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
