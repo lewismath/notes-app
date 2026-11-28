@@ -18,7 +18,8 @@
     try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { setStatus('Could not save locally: ' + e.message, true); }
   };
 
-  // notes: { [path]: { path, content, sha, dirty, deleted, updated } }
+  // notes: { [path]: { path, content, created, updated, fm, sha, dirty, deleted } }
+  // content is the note text without front matter; created/updated are ms timestamps; fm holds any other front matter lines.
   let notes = load(LS_NOTES, {});
   let settings = load(LS_SETTINGS, { owner: '', repo: '', branch: 'main', folder: '', token: '' });
   let meta = load(LS_META, { lastSync: null, repoKey: null });
@@ -41,7 +42,7 @@
   const el = {
     noteList: $('noteList'), tagList: $('tagList'), search: $('search'), activeTag: $('activeTag'),
     empty: $('empty'), editor: $('editor'), title: $('title'), body: $('body'), preview: $('preview'),
-    linked: $('linked'), toolbar: $('toolbar'), editMode: $('editMode'), viewMode: $('viewMode'),
+    linked: $('linked'), meta: $('meta'), toolbar: $('toolbar'), editMode: $('editMode'), viewMode: $('viewMode'),
     syncStatus: $('syncStatus'), syncBtn: $('syncBtn'), settings: $('settings'), settingsForm: $('settingsForm'),
   };
 
@@ -59,6 +60,67 @@
     while (taken(p)) p = `${dir}${title} ${i++}.md`;
     return p;
   };
+
+  // ---------- Dates ----------
+  // Each file starts with front matter holding its dates, e.g.
+  //   ---
+  //   created: 2026-11-28T09:15:00+00:00
+  //   updated: 2026-11-28T10:02:00+00:00
+  //   ---
+  const pad = (x) => String(x).padStart(2, '0');
+  function isoLocal(ms) {
+    const d = new Date(ms), off = -d.getTimezoneOffset(), a = Math.abs(off);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+      + `${off >= 0 ? '+' : '-'}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
+  }
+  const parseDate = (v) => Date.parse(/^\d{4}-\d\d-\d\d \d/.test(v) ? v.replace(' ', 'T') : v);
+
+  function parseFile(text) {
+    const none = { body: text, created: null, updated: null, fm: '' };
+    const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+    if (!m) return none;
+    const lines = m[1].split(/\r?\n/);
+    if (!lines.every((l) => !l.trim() || /^[\w-]+\s*:/.test(l) || /^\s/.test(l))) return none; // not front matter
+    let created = null, updated = null;
+    const extra = [];
+    for (const l of lines) {
+      const kv = l.match(/^(created|updated)\s*:\s*['"]?(.+?)['"]?\s*$/i);
+      const t = kv ? parseDate(kv[2]) : NaN;
+      if (!isNaN(t)) { if (kv[1].toLowerCase() === 'created') created = t; else updated = t; }
+      else if (l.trim()) extra.push(l);
+    }
+    return { body: text.slice(m[0].length), created, updated, fm: extra.join('\n') };
+  }
+
+  function serialize(n) {
+    const created = n.created || n.updated || Date.now();
+    return `---\ncreated: ${isoLocal(created)}\nupdated: ${isoLocal(n.updated || created)}\n${n.fm ? n.fm + '\n' : ''}---\n${n.content}`;
+  }
+
+  function applyFile(n, text) {
+    const f = parseFile(text);
+    n.content = f.body;
+    n.fm = f.fm;
+    n.created = f.created;
+    n.updated = f.updated || f.created || n.updated || Date.now();
+  }
+
+  function fmtLong(ms) {
+    const d = new Date(ms), now = new Date(), yest = new Date();
+    yest.setDate(now.getDate() - 1);
+    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === now.toDateString()) return `today ${time}`;
+    if (d.toDateString() === yest.toDateString()) return `yesterday ${time}`;
+    const date = d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+    return `${date}, ${time}`;
+  }
+  function fmtShort(ms) {
+    const d = new Date(ms), now = new Date(), yest = new Date();
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+    return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+  }
 
   const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -133,7 +195,7 @@
       const li = document.createElement('li');
       if (n.path === selected) li.className = 'selected';
       li.innerHTML = `<div class="n-title">${escapeHtml(titleOf(n.path))}${n.dirty ? '<span class="n-dot" title="Not yet synced"></span>' : ''}</div>`
-        + `<div class="n-snippet">${escapeHtml(snippet(n.content, titleOf(n.path))) || '&nbsp;'}</div>`;
+        + `<div class="n-snippet"><span class="n-date">${n.updated ? fmtShort(n.updated) : ''}</span>${escapeHtml(snippet(n.content, titleOf(n.path)))}</div>`;
       li.addEventListener('click', () => openNote(n.path));
       el.noteList.append(li);
     }
@@ -285,6 +347,15 @@
     if (m === 'view') renderPreview(); else el.linked.hidden = true;
   }
 
+  function renderMeta() {
+    const n = notes[selected];
+    if (!n) return;
+    const parts = [];
+    if (n.created) parts.push(`Created ${fmtLong(n.created)}`);
+    if (n.updated && (!n.created || n.updated - n.created >= 60000)) parts.push(`Edited ${fmtLong(n.updated)}`);
+    el.meta.textContent = parts.join('  ·  ');
+  }
+
   function openNote(path, opts = {}) {
     const n = notes[path];
     if (!n) return;
@@ -294,6 +365,7 @@
     el.editor.hidden = false;
     el.title.value = titleOf(path);
     el.body.value = n.content;
+    renderMeta();
     setMode(opts.mode || (n.content.trim() ? 'view' : 'edit'));
     document.body.classList.add('show-note');
     renderList();
@@ -316,6 +388,7 @@
     n.dirty = true;
     n.updated = Date.now();
     persist();
+    renderMeta();
     renderList();
     scheduleSync();
   }
@@ -323,7 +396,8 @@
   function newNote() {
     const path = uniquePath(folderPrefix(), 'Untitled');
     const content = filterTag ? `\n\n#${allTags().find(([k]) => k === filterTag)?.[1].raw || filterTag}` : '';
-    notes[path] = { path, content, sha: notes[path]?.sha ?? null, dirty: true, deleted: false, updated: Date.now() };
+    const now = Date.now();
+    notes[path] = { path, content, created: now, updated: now, fm: '', sha: notes[path]?.sha ?? null, dirty: true, deleted: false };
     persist();
     query = ''; el.search.value = '';
     openNote(path, { mode: 'edit', focusTitle: true });
@@ -337,7 +411,7 @@
     const wanted = cleanTitle(el.title.value);
     if (!wanted || wanted === titleOf(n.path)) { el.title.value = titleOf(n.path); return; }
     const newPath = uniquePath(dirOf(n.path), wanted, n.path);
-    notes[newPath] = { path: newPath, content: n.content, sha: notes[newPath]?.sha ?? null, dirty: true, deleted: false, updated: Date.now() };
+    notes[newPath] = { path: newPath, content: n.content, created: n.created, updated: n.updated, fm: n.fm, sha: notes[newPath]?.sha ?? null, dirty: true, deleted: false };
     if (n.sha) { n.deleted = true; n.dirty = true; } else delete notes[n.path];
     selected = newPath;
     el.title.value = titleOf(newPath);
@@ -541,7 +615,7 @@
 
   async function pushNote(n, remote) {
     const sent = n.content;
-    const sha = await putFile(n.path, sent, remote.has(n.path) ? remote.get(n.path) : undefined);
+    const sha = await putFile(n.path, serialize(n), remote.has(n.path) ? remote.get(n.path) : undefined);
     const cur = notes[n.path];
     if (cur) { cur.sha = sha; cur.dirty = cur.content !== sent || cur.deleted; }
     remote.set(n.path, sha);
@@ -582,7 +656,7 @@
 
         if (n.deleted) {
           if (rsha && rsha === n.sha) { await deleteFile(n.path, rsha); remote.delete(n.path); delete notes[n.path]; }
-          else if (rsha) { n.deleted = false; n.dirty = false; n.content = await fetchBlob(rsha); n.sha = rsha; n.updated = Date.now(); } // changed elsewhere: keep it
+          else if (rsha) { n.deleted = false; n.dirty = false; applyFile(n, await fetchBlob(rsha)); n.sha = rsha; } // changed elsewhere: keep it
           else delete notes[n.path];
           continue;
         }
@@ -593,13 +667,13 @@
           const theirs = await fetchBlob(rsha);
           const cur = notes[n.path];
           if (!cur) continue;
-          if (theirs !== cur.content) {
+          if (parseFile(theirs).body !== cur.content) {
             const cp = conflictPath(cur.path);
-            notes[cp] = { path: cp, content: cur.content, sha: null, dirty: true, deleted: false, updated: Date.now() };
+            notes[cp] = { path: cp, content: cur.content, created: Date.now(), updated: cur.updated, fm: cur.fm, sha: null, dirty: true, deleted: false };
             await pushNote(notes[cp], remote);
-            cur.content = theirs;
-            if (selected === cur.path) { el.body.value = theirs; if (mode === 'view') renderPreview(); }
           }
+          applyFile(cur, theirs);
+          if (selected === cur.path) { el.body.value = cur.content; renderMeta(); if (mode === 'view') renderPreview(); }
           cur.sha = rsha; cur.dirty = false;
           continue;
         }
@@ -607,11 +681,13 @@
         // Clean locally.
         if (!rsha) { if (n.sha) delete notes[n.path]; else if (!n.welcome) n.dirty = true; continue; }
         if (rsha !== n.sha) {
-          const content = await fetchBlob(rsha);
+          const file = await fetchBlob(rsha);
           const cur = notes[n.path];
           if (cur && !cur.dirty) {
-            cur.content = content; cur.sha = rsha; cur.updated = Date.now();
+            applyFile(cur, file); cur.sha = rsha;
+            const content = cur.content;
             if (selected === cur.path) {
+              renderMeta();
               const { selectionStart: a, selectionEnd: b } = el.body;
               el.body.value = content;
               el.body.setSelectionRange(Math.min(a, content.length), Math.min(b, content.length));
@@ -624,14 +700,36 @@
       // Notes created on other devices.
       for (const [path, sha] of remote) {
         if (notes[path]) continue;
-        const content = await fetchBlob(sha);
-        if (!notes[path]) notes[path] = { path, content, sha, dirty: false, deleted: false, updated: Date.now() };
+        const file = await fetchBlob(sha);
+        if (notes[path]) continue;
+        notes[path] = { path, sha, dirty: false, deleted: false };
+        applyFile(notes[path], file);
+      }
+
+      // Notes saved before dates were added: take their dates from the file's GitHub history, once.
+      const undated = Object.values(notes).filter((n) => !n.deleted && !n.dirty && !n.created && n.sha).slice(0, 20);
+      for (const n of undated) {
+        let created = null, updated = null;
+        try {
+          const commits = await gh('GET', `${repoUrl()}/commits?path=${encodeURIComponent(n.path)}&sha=${encodeURIComponent(branch())}&per_page=100`);
+          if (commits.length) {
+            updated = Date.parse(commits[0].commit.committer.date);
+            created = Date.parse(commits[commits.length - 1].commit.author.date);
+          }
+        } catch { /* fall back to what we know */ }
+        const cur = notes[n.path];
+        if (!cur || cur.dirty || cur.created) continue;
+        cur.created = created || cur.updated || Date.now();
+        cur.updated = updated || cur.updated || cur.created;
+        cur.dirty = true;
+        await pushNote(cur, remote);
       }
 
       meta.lastSync = Date.now();
       save(LS_META, meta);
       persistNow();
       if (selected && !notes[selected]) closeNote();
+      renderMeta();
       renderList();
       if (selected && mode === 'view') renderPreview();
       updateStatus();
@@ -693,11 +791,14 @@
   if (!Object.keys(notes).length && !configured()) {
     const path = 'Welcome.md';
     notes[path] = {
-      path, sha: null, dirty: false, deleted: false, welcome: true, updated: Date.now(),
+      path, sha: null, dirty: false, deleted: false, welcome: true, created: Date.now(), updated: Date.now(), fm: '',
       content: `# Welcome\n\nThis is a **Markdown** note. Tap **Edit** to change it.\n\n## Checkboxes\n\n- [x] Open the app\n- [ ] Connect GitHub in Settings ⚙\n- [ ] Write a note\n\nTap a checkbox to tick it off.\n\n## Linking with hashtags\n\nAdd a tag like #ideas to any note. Tapping it shows every note with that tag.\n\nA tag that matches a note's title links to that note: #Welcome links here, and #Shopping-List would link to a note called “Shopping List”.\n`,
     };
     persistNow();
   }
+
+  // Notes made on this device before dates were added, and never synced: date them from their last local edit.
+  for (const n of Object.values(notes)) if (!n.created && !n.sha && n.updated) n.created = n.updated;
 
   renderList();
   updateStatus();

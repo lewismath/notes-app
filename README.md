@@ -8,6 +8,15 @@ Notes sync through a private GitHub repository, with one `.md` file per note.
   Pressing Enter on a checkbox or list line starts the next one.
 - **Hashtags link notes.** `#ideas` groups every note with that tag. A tag that matches a note's title links to that
   note, so `#Shopping-List` links to the note called "Shopping List". Each note shows its *Linked notes* at the bottom.
+- **Dates**: each file starts with a small header recording when the note was created and last edited:
+  ```
+  ---
+  created: 2026-11-28T09:15:00+00:00
+  updated: 2026-11-28T10:02:00+00:00
+  ---
+  ```
+  The app keeps these up to date and hides them while you edit. GitHub shows them as a table, and other Markdown apps
+  such as Obsidian understand them.
 - **Works offline.** Notes are saved on the device and sync when you're back online.
 - **Conflicts are never lost.** If a note changed on two devices, the other device's version is kept and yours is saved
   next to it as "Title (conflict …)".
